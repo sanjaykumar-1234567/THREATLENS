@@ -1,0 +1,31 @@
+# Python virtual environments
+.venv/
+.venv312/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Node dependencies and builds
+node_modules/
+dist/
+dist-ssr/
+
+# Environment variables and secrets
+.env
+.env.*
+
+# Raw UNSW-NB15 datasets
+dataset/*.csv
+
+# Logs
+*.log
+
+# Editor files
+.vscode/
+.idea/
+.DS_Store
+
+# Large generated training artifact
+backend/processed/X_train.npy
