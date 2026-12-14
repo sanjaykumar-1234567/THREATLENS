@@ -3,10 +3,14 @@ import {
   Cpu,
   FileBarChart2,
   FlaskConical,
+  Gauge,
+  GitBranch,
   LayoutDashboard,
   Radar,
   ScanSearch,
   ShieldAlert,
+  Sparkles,
+  TrendingUp,
 } from 'lucide-react'
 import type { NavItem } from '../types/navigation'
 
@@ -59,6 +63,34 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/simulation-lab',
     icon: FlaskConical,
     description: 'Test custom traffic payloads and inspect real-time model sensitivity.',
+  },
+  {
+    id: 'drift-monitor',
+    label: 'Drift Monitor',
+    path: '/drift-monitor',
+    icon: TrendingUp,
+    description: 'Compare incoming feature distributions against the UNSW-NB15 training baseline.',
+  },
+  {
+    id: 'explainable-ai',
+    label: 'Explainable AI',
+    path: '/explainability',
+    icon: Sparkles,
+    description: 'Inspect local and global native XGBoost feature margin contributions.',
+  },
+  {
+    id: 'pattern-correlation',
+    label: 'Pattern Correlation',
+    path: '/pattern-correlation',
+    icon: GitBranch,
+    description: 'Cluster suspicious flows by protocol, service, state, and traffic behavior.',
+  },
+  {
+    id: 'adaptive-risk',
+    label: 'Adaptive Risk',
+    path: '/adaptive-risk',
+    icon: Gauge,
+    description: 'Weighted composite 0-100 risk prioritization across XGBoost, Anomaly, and Traffic signals.',
   },
   {
     id: 'reports-settings',

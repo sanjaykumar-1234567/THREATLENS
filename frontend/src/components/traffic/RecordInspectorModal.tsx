@@ -1,10 +1,13 @@
-import { ShieldAlert, ShieldCheck, X } from 'lucide-react'
+import { Loader2, ShieldAlert, ShieldCheck, Sparkles, X } from 'lucide-react'
+import { useState } from 'react'
 import {
   CATEGORICAL_FEATURES,
   NUMERICAL_FEATURES,
 } from '../../config/unswFeatures'
-import type { RiskLevel } from '../../types/api'
+import { explainPrediction } from '../../services/api'
+import type { LocalExplainResponse, RiskLevel } from '../../types/api'
 import type { ParsedTrafficRow } from '../../types/traffic'
+import { LocalExplanationPanel } from '../explain/LocalExplanationPanel'
 
 interface RecordInspectorModalProps {
   row: ParsedTrafficRow | null
@@ -22,7 +25,28 @@ export function RecordInspectorModal({
   row,
   onClose,
 }: RecordInspectorModalProps) {
+  const [explanation, setExplanation] = useState<LocalExplainResponse | null>(
+    null,
+  )
+  const [explaining, setExplaining] = useState<boolean>(false)
+  const [explainError, setExplainError] = useState<string | null>(null)
+
   if (!row) return null
+
+  const handleExplain = async () => {
+    setExplaining(true)
+    setExplainError(null)
+    try {
+      const res = await explainPrediction(row.features, 10)
+      setExplanation(res)
+    } catch (err) {
+      setExplainError(
+        err instanceof Error ? err.message : 'Failed to explain prediction.',
+      )
+    } finally {
+      setExplaining(false)
+    }
+  }
 
   const pred = row.predictionResult
   const hasReference =
@@ -131,7 +155,30 @@ export function RecordInspectorModal({
                 send this batch to <code className="text-xs">POST /api/predict-batch</code>.
               </p>
             )}
+
+            <div className="mt-4 border-t border-slate-800/80 pt-3">
+              <button
+                type="button"
+                disabled={explaining}
+                onClick={() => void handleExplain()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50"
+              >
+                {explaining ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                {explaining
+                  ? 'Computing Native Contributions...'
+                  : 'Explain Prediction (Native XGBoost)'}
+              </button>
+              {explainError && (
+                <p className="mt-2 text-xs text-rose-300">{explainError}</p>
+              )}
+            </div>
           </section>
+
+          {explanation && <LocalExplanationPanel explanation={explanation} />}
 
           {/* Optional Reference Metadata */}
           {hasReference && (

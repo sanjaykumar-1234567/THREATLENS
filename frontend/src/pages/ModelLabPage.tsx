@@ -371,7 +371,8 @@ export function ModelLabPage() {
         <section className="neon-panel rounded-2xl p-5">
           <div className="border-b border-slate-800/80 pb-3">
             <h3 className="text-base font-semibold text-slate-100">
-              Saved Benchmark Confusion Matrix (Threshold 0.50)
+              Saved Benchmark Confusion Matrix (Threshold{' '}
+              {evalMetrics ? evalMetrics.threshold.toFixed(2) : '—'})
             </h3>
             <p className="mt-0.5 text-xs text-slate-400">
               Untouched UNSW-NB15 test set ({totalTestSamples.toLocaleString()}{' '}
@@ -829,7 +830,9 @@ export function ModelLabPage() {
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
                 <span>
                   <strong>Elevated False Positive Rate:</strong> On the untouched
-                  UNSW-NB15 test set at threshold 0.50, the model produced{' '}
+                  UNSW-NB15 test set at threshold{' '}
+                  {evalMetrics ? evalMetrics.threshold.toFixed(2) : '—'}, the
+                  model produced{' '}
                   <strong className="text-amber-200">
                     {cm ? cm.FP.toLocaleString() : '—'}
                   </strong>{' '}
@@ -854,8 +857,9 @@ export function ModelLabPage() {
                   , missing {fnRate !== null ? `${fnRate.toFixed(2)}%` : '—'} of
                   attacks as False Negatives), making it aggressive at catching
                   threats at the cost of extra false alarms. Raising the
-                  decision threshold above 0.50 reduces False Positives but
-                  increases False Negatives.
+                  decision threshold above{' '}
+                  {evalMetrics ? evalMetrics.threshold.toFixed(2) : '0.55'}{' '}
+                  reduces False Positives but increases False Negatives.
                 </span>
               </li>
               <li className="flex items-start gap-2">

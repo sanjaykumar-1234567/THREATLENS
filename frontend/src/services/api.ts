@@ -3,11 +3,17 @@ import type {
   AnomalyInfoResponse,
   BatchPredictRequest,
   BatchPredictResponse,
+  DriftAnalyzeResponse,
+  DriftInfoResponse,
   FeatureImportanceResponse,
+  GlobalExplainResponse,
   HealthResponse,
   ImportanceType,
+  LocalExplainResponse,
   ModelInfoResponse,
+  PatternCorrelateResponse,
   PredictResponse,
+  RiskScoreResponse,
   TrafficFeatureRecord,
 } from '../types/api'
 
@@ -61,10 +67,14 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+): Promise<T> {
   const baseUrl = getApiBaseUrl()
   const controller = new AbortController()
-  const timeoutId = window.setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS)
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
 
   try {
     const response = await fetch(`${baseUrl}${path}`, {
@@ -94,7 +104,9 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       throw err
     }
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new ApiError(`Request timed out contacting ${baseUrl}${path}`)
+      throw new ApiError(
+        `Request timed out after ${Math.round(timeoutMs / 1000)}s contacting ${baseUrl}${path}`,
+      )
     }
     throw new ApiError(
       err instanceof Error
@@ -139,10 +151,14 @@ export function predictBatch(
   records: TrafficFeatureRecord[],
 ): Promise<BatchPredictResponse> {
   const body: BatchPredictRequest = { records }
-  return requestJson<BatchPredictResponse>('/api/predict-batch', {
-    method: 'POST',
-    body: JSON.stringify(body),
-  })
+  return requestJson<BatchPredictResponse>(
+    '/api/predict-batch',
+    {
+      method: 'POST',
+      body: JSON.stringify(body),
+    },
+    60_000,
+  )
 }
 
 export function fetchFeatureImportance(
@@ -169,8 +185,90 @@ export function analyzeAnomalies(
   records: TrafficFeatureRecord[],
   threshold = 0.55,
 ): Promise<AnomalyAnalyzeResponse> {
-  return requestJson<AnomalyAnalyzeResponse>('/api/anomaly/analyze', {
-    method: 'POST',
-    body: JSON.stringify({ records, threshold }),
-  })
+  return requestJson<AnomalyAnalyzeResponse>(
+    '/api/anomaly/analyze',
+    {
+      method: 'POST',
+      body: JSON.stringify({ records, threshold }),
+    },
+    60_000,
+  )
+}
+
+export function fetchDriftInfo(): Promise<DriftInfoResponse> {
+  return requestJson<DriftInfoResponse>('/api/drift/info', { method: 'GET' })
+}
+
+export function analyzeDrift(
+  records: TrafficFeatureRecord[],
+  thresholds?: {
+    psi_moderate?: number
+    psi_significant?: number
+    ks_threshold?: number
+  },
+): Promise<DriftAnalyzeResponse> {
+  return requestJson<DriftAnalyzeResponse>(
+    '/api/drift/analyze',
+    {
+      method: 'POST',
+      body: JSON.stringify({ records, ...thresholds }),
+    },
+    120_000,
+  )
+}
+
+export function fetchGlobalExplanations(): Promise<GlobalExplainResponse> {
+  return requestJson<GlobalExplainResponse>(
+    '/api/explain/global',
+    { method: 'GET' },
+    30_000,
+  )
+}
+
+export function explainPrediction(
+  record: TrafficFeatureRecord,
+  topN = 12,
+): Promise<LocalExplainResponse> {
+  return requestJson<LocalExplainResponse>(
+    `/api/explain/predict?top_n=${topN}`,
+    {
+      method: 'POST',
+      body: JSON.stringify(record),
+    },
+    30_000,
+  )
+}
+
+export function correlatePatterns(params: {
+  records: TrafficFeatureRecord[]
+  reference_labels?: Array<string | null>
+  suspicious_only?: boolean
+  max_clusters?: number
+  anomaly_threshold?: number
+}): Promise<PatternCorrelateResponse> {
+  return requestJson<PatternCorrelateResponse>(
+    '/api/patterns/correlate',
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    },
+    120_000,
+  )
+}
+
+export function scoreAdaptiveRisk(params: {
+  records: TrafficFeatureRecord[]
+  weight_xgb?: number
+  weight_anomaly?: number
+  weight_traffic?: number
+  anomaly_threshold?: number
+}): Promise<RiskScoreResponse> {
+  return requestJson<RiskScoreResponse>(
+    '/api/risk/score',
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    },
+    60_000,
+  )
 }

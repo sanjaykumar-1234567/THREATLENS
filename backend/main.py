@@ -23,6 +23,20 @@ from backend.anomaly_engine import (
     DEFAULT_ANOMALY_THRESHOLD,
     StatisticalAnomalyEngine,
 )
+from backend.drift_engine import (
+    DEFAULT_KS_THRESHOLD,
+    DEFAULT_PSI_MODERATE,
+    DEFAULT_PSI_SIGNIFICANT,
+    DatasetDriftEngine,
+)
+from backend.explainability_engine import ExplainabilityEngine
+from backend.pattern_engine import correlate_patterns
+from backend.risk_engine import (
+    DEFAULT_WEIGHT_ANOMALY,
+    DEFAULT_WEIGHT_TRAFFIC,
+    DEFAULT_WEIGHT_XGB,
+    score_batch_risk,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -34,7 +48,8 @@ METRICS_PATH = PROJECT_ROOT / "backend" / "models" / "model_metrics.json"
 METADATA_PATH = PROJECT_ROOT / "backend" / "processed" / "feature_metadata.json"
 
 MODEL_NAME = "XGBoost Binary Classifier (UNSW-NB15)"
-CLASSIFICATION_THRESHOLD = 0.5
+MODEL_VERSION = "2.0.0-exp6_weight_065_d5"
+CLASSIFICATION_THRESHOLD = 0.55
 
 
 # ---------------------------------------------------------------------------
@@ -50,6 +65,8 @@ class AppState:
 
 state = AppState()
 anomaly_engine = StatisticalAnomalyEngine()
+drift_engine = DatasetDriftEngine()
+explainability_engine = ExplainabilityEngine()
 
 
 def load_artifacts() -> None:
@@ -93,6 +110,8 @@ def load_artifacts() -> None:
         state.load_error = None
 
         anomaly_engine.fit_from_training_baseline()
+        drift_engine.fit_from_training_baseline()
+        explainability_engine.compute_global_summary(booster, metadata)
     except Exception as exc:  # noqa: BLE001 - capture startup failure cleanly
         state.booster = None
         state.metadata = None
@@ -159,6 +178,33 @@ class AnomalyAnalyzeRequest(BaseModel):
         le=0.95,
         description="Anomaly score cutoff in [0.10, 0.95]. Lower = higher sensitivity.",
     )
+
+
+class DriftAnalyzeRequest(BaseModel):
+    records: list[dict[str, Any]] = Field(
+        ...,
+        min_length=1,
+        description="List of raw UNSW-NB15 traffic feature objects.",
+    )
+    psi_moderate: float = Field(default=DEFAULT_PSI_MODERATE, gt=0.0, lt=2.0)
+    psi_significant: float = Field(default=DEFAULT_PSI_SIGNIFICANT, gt=0.0, lt=5.0)
+    ks_threshold: float = Field(default=DEFAULT_KS_THRESHOLD, gt=0.0, le=1.0)
+
+
+class PatternCorrelateRequest(BaseModel):
+    records: list[dict[str, Any]] = Field(..., min_length=1)
+    reference_labels: list[str | None] | None = Field(default=None)
+    suspicious_only: bool = Field(default=True)
+    max_clusters: int = Field(default=6, ge=1, le=10)
+    anomaly_threshold: float = Field(default=DEFAULT_ANOMALY_THRESHOLD, ge=0.10, le=0.95)
+
+
+class RiskScoreRequest(BaseModel):
+    records: list[dict[str, Any]] = Field(..., min_length=1)
+    weight_xgb: float = Field(default=DEFAULT_WEIGHT_XGB, ge=0.0, le=10.0)
+    weight_anomaly: float = Field(default=DEFAULT_WEIGHT_ANOMALY, ge=0.0, le=10.0)
+    weight_traffic: float = Field(default=DEFAULT_WEIGHT_TRAFFIC, ge=0.0, le=10.0)
+    anomaly_threshold: float = Field(default=DEFAULT_ANOMALY_THRESHOLD, ge=0.10, le=0.95)
 
 
 # ---------------------------------------------------------------------------
@@ -347,6 +393,12 @@ def root() -> dict[str, Any]:
             "feature_importance": "GET /api/feature-importance",
             "anomaly_info": "GET /api/anomaly/info",
             "anomaly_analyze": "POST /api/anomaly/analyze",
+            "drift_info": "GET /api/drift/info",
+            "drift_analyze": "POST /api/drift/analyze",
+            "explain_global": "GET /api/explain/global",
+            "explain_predict": "POST /api/explain/predict",
+            "patterns_correlate": "POST /api/patterns/correlate",
+            "risk_score": "POST /api/risk/score",
             "predict": "POST /api/predict",
             "predict_batch": "POST /api/predict-batch",
             "docs": "GET /docs",
@@ -368,6 +420,8 @@ def health_check() -> dict[str, Any]:
         "status": "ok",
         "model_loaded": True,
         "model_name": MODEL_NAME,
+        "model_version": MODEL_VERSION,
+        "classification_threshold": CLASSIFICATION_THRESHOLD,
         "feature_count": state.booster.num_features(),
         "xgboost_version": xgb.__version__,
     }
@@ -382,6 +436,7 @@ def model_info() -> dict[str, Any]:
 
     return {
         "model_name": MODEL_NAME,
+        "model_version": MODEL_VERSION,
         "model_type": state.metrics_report.get("model_type"),
         "xgboost_version": state.metrics_report.get("xgboost_version"),
         "feature_count": state.metrics_report.get("feature_count"),
@@ -484,4 +539,134 @@ def analyze_anomalies(payload: AnomalyAnalyzeRequest) -> dict[str, Any]:
     return anomaly_engine.analyze_batch(
         records=clean_records,
         threshold=payload.threshold,
+    )
+
+
+@app.get("/api/drift/info")
+def drift_info() -> dict[str, Any]:
+    """Return dataset drift methodology, baseline info, and default thresholds."""
+    return drift_engine.get_info()
+
+
+@app.post("/api/drift/analyze")
+def analyze_drift_endpoint(payload: DriftAnalyzeRequest) -> dict[str, Any]:
+    """Compare incoming traffic records against the UNSW-NB15 training baseline."""
+    _, metadata = ensure_model_ready()
+    if not drift_engine.ready:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Drift engine unavailable: {drift_engine.error}",
+        )
+    if payload.psi_significant <= payload.psi_moderate:
+        raise HTTPException(
+            status_code=422,
+            detail="psi_significant must be greater than psi_moderate.",
+        )
+
+    clean_df = validate_raw_records(payload.records, metadata)
+    clean_records = clean_df.to_dict(orient="records")
+    return drift_engine.analyze_drift(
+        records=clean_records,
+        psi_moderate=payload.psi_moderate,
+        psi_significant=payload.psi_significant,
+        ks_threshold=payload.ks_threshold,
+    )
+
+
+@app.get("/api/explain/global")
+def explain_global() -> dict[str, Any]:
+    """Return global mean absolute feature contributions from native XGBoost."""
+    ensure_model_ready()
+    if not explainability_engine.ready:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Explainability engine unavailable: {explainability_engine.error}",
+        )
+    return {
+        "model_name": MODEL_NAME,
+        "model_version": MODEL_VERSION,
+        "method": "Native XGBoost Feature Contributions (pred_contribs=True)",
+        "sample_size": explainability_engine.global_sample_size,
+        "mean_bias_margin": explainability_engine.global_bias,
+        "features": explainability_engine.global_summary,
+    }
+
+
+@app.post("/api/explain/predict")
+def explain_single_prediction(
+    record: dict[str, Any],
+    top_n: int = Query(default=12, ge=1, le=42),
+) -> dict[str, Any]:
+    """Return local native XGBoost feature contributions for a single record."""
+    booster, metadata = ensure_model_ready()
+    raw_df = validate_raw_records([record], metadata)
+    features_arr = preprocess_for_inference(raw_df, metadata)
+    clean_rec = raw_df.iloc[0].to_dict()
+    return explainability_engine.explain_record(
+        raw_record=clean_rec,
+        encoded_array=features_arr,
+        booster=booster,
+        metadata=metadata,
+        threshold=CLASSIFICATION_THRESHOLD,
+        top_n=top_n,
+    )
+
+
+@app.post("/api/patterns/correlate")
+def correlate_traffic_patterns(payload: PatternCorrelateRequest) -> dict[str, Any]:
+    """Group traffic records into behavioral clusters using NumPy K-Means++."""
+    booster, metadata = ensure_model_ready()
+    if not anomaly_engine.ready:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Anomaly engine unavailable: {anomaly_engine.error}",
+        )
+
+    raw_df = validate_raw_records(payload.records, metadata)
+    clean_records = raw_df.to_dict(orient="records")
+    xgb_results = run_inference(payload.records, booster, metadata)
+    anom_results = anomaly_engine.analyze_batch(
+        records=clean_records,
+        threshold=payload.anomaly_threshold,
+    )["results"]
+
+    return correlate_patterns(
+        records=clean_records,
+        xgb_probs=[r["attack_probability"] for r in xgb_results],
+        xgb_preds=[r["prediction"] for r in xgb_results],
+        anomaly_scores=[r["anomaly_score"] for r in anom_results],
+        anomaly_classes=[r["classification"] for r in anom_results],
+        reference_labels=payload.reference_labels,
+        suspicious_only=payload.suspicious_only,
+        max_clusters=payload.max_clusters,
+    )
+
+
+@app.post("/api/risk/score")
+def adaptive_risk_score(payload: RiskScoreRequest) -> dict[str, Any]:
+    """Compute transparent 0-100 adaptive composite risk scores for a batch."""
+    booster, metadata = ensure_model_ready()
+    if not anomaly_engine.ready:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Anomaly engine unavailable: {anomaly_engine.error}",
+        )
+
+    raw_df = validate_raw_records(payload.records, metadata)
+    clean_records = raw_df.to_dict(orient="records")
+    xgb_results = run_inference(payload.records, booster, metadata)
+    anom_results = anomaly_engine.analyze_batch(
+        records=clean_records,
+        threshold=payload.anomaly_threshold,
+    )["results"]
+
+    return score_batch_risk(
+        records=clean_records,
+        xgb_probs=[r["attack_probability"] for r in xgb_results],
+        xgb_preds=[r["prediction"] for r in xgb_results],
+        anomaly_scores=[r["anomaly_score"] for r in anom_results],
+        anomaly_classes=[r["classification"] for r in anom_results],
+        weight_xgb=payload.weight_xgb,
+        weight_anomaly=payload.weight_anomaly,
+        weight_traffic=payload.weight_traffic,
     )

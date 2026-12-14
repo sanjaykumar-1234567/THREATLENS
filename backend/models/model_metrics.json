@@ -1,5 +1,7 @@
 {
-  "model_type": "XGBoost Binary Classifier (native xgboost.train)",
+  "model_version": "2.0.0-exp6_weight_065_d5",
+  "promoted_from": "backend/experiments/exp6_weight_065_d5.json",
+  "model_type": "XGBoost Binary Classifier (native xgboost.train, regularized + class-weighted)",
   "xgboost_version": "3.4.1",
   "model_path": "backend\\models\\xgboost_intrusion_model.json",
   "feature_count": 194,
@@ -7,35 +9,58 @@
     "params": {
       "objective": "binary:logistic",
       "eval_metric": "logloss",
-      "eta": 0.1,
-      "max_depth": 6,
+      "eta": 0.05,
+      "max_depth": 5,
       "subsample": 0.8,
-      "colsample_bytree": 0.8,
-      "min_child_weight": 1,
+      "colsample_bytree": 0.5,
+      "min_child_weight": 5,
+      "reg_alpha": 0.5,
+      "reg_lambda": 2.0,
+      "scale_pos_weight": 0.65,
       "seed": 42,
       "tree_method": "hist"
     },
-    "num_boost_round": 500,
-    "early_stopping_rounds": 25,
+    "num_boost_round": 1200,
+    "early_stopping_rounds": 40,
     "validation_fraction": 0.15,
-    "best_iteration": 497,
-    "trees_used": 498,
+    "best_iteration": 1199,
+    "trees_used": 1200,
     "train_samples": 149040,
     "validation_samples": 26301
   },
   "evaluation_metrics": {
-    "accuracy": 0.871107,
-    "precision": 0.82065,
-    "recall": 0.980102,
-    "f1_score": 0.893317,
-    "roc_auc": 0.982269,
+    "accuracy": 0.900391,
+    "precision": 0.867234,
+    "recall": 0.967153,
+    "f1_score": 0.914472,
+    "roc_auc": 0.983612,
+    "fpr": 0.181405,
+    "fnr": 0.032847,
     "confusion_matrix": {
-      "TN": 27290,
-      "FP": 9710,
-      "FN": 902,
-      "TP": 44430
+      "TN": 30288,
+      "FP": 6712,
+      "FN": 1489,
+      "TP": 43843
     },
-    "threshold": 0.5,
+    "threshold": 0.55,
     "test_samples": 82332
+  },
+  "baseline_comparison": {
+    "model_backup_path": "backend/models/backups/xgboost_intrusion_model_baseline.json",
+    "metrics_backup_path": "backend/models/backups/model_metrics_baseline.json",
+    "threshold": 0.5,
+    "accuracy": 0.871217,
+    "precision": 0.820775,
+    "recall": 0.980124,
+    "f1_score": 0.8934,
+    "roc_auc": 0.982288,
+    "fpr": 0.262216,
+    "fnr": 0.019876,
+    "confusion_matrix": {
+      "TN": 27298,
+      "FP": 9702,
+      "FN": 901,
+      "TP": 44431
+    }
   }
 }

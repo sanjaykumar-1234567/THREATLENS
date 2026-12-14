@@ -3,8 +3,11 @@ import type {
   AnomalyInfoResponse,
   AnomalyRecordResult,
   AnomalySeverity,
+  DriftAnalyzeResponse,
   FeatureImportanceResponse,
   ModelInfoResponse,
+  PatternCorrelateResponse,
+  RiskScoreResponse,
 } from '../types/api'
 import type { ParsedTrafficRow } from '../types/traffic'
 import {
@@ -13,7 +16,14 @@ import {
   computeFeatureDistribution,
 } from './analyticsComputations'
 
-export type ReportKind = 'traffic' | 'anomaly' | 'model' | 'simulation'
+export type ReportKind =
+  | 'traffic'
+  | 'anomaly'
+  | 'model'
+  | 'simulation'
+  | 'drift'
+  | 'pattern'
+  | 'risk'
 
 function escapeCsv(val: string | number | boolean | null | undefined): string {
   if (val === null || val === undefined) return ''
@@ -217,6 +227,15 @@ export function buildModelReportPayload(
   modelInfo: ModelInfoResponse,
   importance: FeatureImportanceResponse | null,
 ) {
+  const m = modelInfo.evaluation_metrics
+  const fpCount = m ? m.confusion_matrix.FP.toLocaleString() : '—'
+  const normalCount = m
+    ? (m.confusion_matrix.TN + m.confusion_matrix.FP).toLocaleString()
+    : '—'
+  const threshStr = m ? m.threshold.toFixed(2) : '—'
+  const precStr = m ? `${(m.precision * 100).toFixed(2)}%` : '—'
+  const recStr = m ? `${(m.recall * 100).toFixed(2)}%` : '—'
+
   return {
     report_type: 'ML Model Evaluation Report (Saved UNSW-NB15 Test Benchmark)',
     generated_at: new Date().toISOString(),
@@ -228,8 +247,8 @@ export function buildModelReportPayload(
     evaluation_metrics: modelInfo.evaluation_metrics,
     feature_importance: importance,
     limitations: [
-      'Elevated False Positive count (9,710 FPs out of 37,000 normal test flows at threshold 0.50).',
-      'Precision (82.07%) vs Recall (98.01%) trade-off favors catching attacks at the expense of extra false alerts.',
+      `Elevated False Positive count (${fpCount} FPs out of ${normalCount} normal test flows at threshold ${threshStr}).`,
+      `Precision (${precStr}) vs Recall (${recStr}) trade-off favors catching attacks at the expense of extra false alerts.`,
       'Trained solely on UNSW-NB15; external network topologies require validation and threshold calibration.',
     ],
   }
@@ -249,6 +268,57 @@ export function buildSimulationReportPayload(history: SimulationHistoryEntry[]) 
       anomaly_result: entry.anomalyResult,
       inputs: entry.record,
     })),
+  }
+}
+
+export function buildDriftReportPayload(
+  fileName: string | null,
+  driftReport: DriftAnalyzeResponse,
+) {
+  return {
+    report_type: 'Dataset Drift & Reliability Report',
+    generated_at: new Date().toISOString(),
+    dataset_file: fileName,
+    summary: driftReport.summary,
+    numerical_drift: driftReport.numerical_drift,
+    categorical_drift: driftReport.categorical_drift,
+    interpretation_note:
+      'Drift indicates input distribution shift relative to the UNSW-NB15 training baseline and warrants investigation; it does not alone prove model failure.',
+  }
+}
+
+export function buildPatternReportPayload(
+  fileName: string | null,
+  patternReport: PatternCorrelateResponse,
+) {
+  return {
+    report_type: 'Attack Pattern Correlation Report',
+    generated_at: new Date().toISOString(),
+    dataset_file: fileName,
+    disclaimer: patternReport.disclaimer,
+    method: patternReport.method,
+    total_records: patternReport.total_records,
+    clustered_records: patternReport.clustered_records,
+    cluster_count: patternReport.cluster_count,
+    suspicious_only: patternReport.suspicious_only,
+    clusters: patternReport.clusters,
+    links: patternReport.links,
+  }
+}
+
+export function buildRiskReportPayload(
+  fileName: string | null,
+  riskReport: RiskScoreResponse,
+) {
+  return {
+    report_type: 'Adaptive Risk Scoring Report',
+    generated_at: new Date().toISOString(),
+    dataset_file: fileName,
+    disclaimer: riskReport.disclaimer,
+    formula: riskReport.formula,
+    normalized_weights: riskReport.normalized_weights,
+    summary: riskReport.summary,
+    results: riskReport.results,
   }
 }
 

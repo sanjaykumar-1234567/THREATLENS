@@ -1,7 +1,10 @@
 import { createContext, useContext } from 'react'
 import type {
   AnomalyRecordResult,
+  DriftAnalyzeResponse,
+  PatternCorrelateResponse,
   PredictResponse,
+  RiskScoreResponse,
   TrafficFeatureRecord,
 } from '../types/api'
 import type { BatchAnalysisSummary, ParsedTrafficRow } from '../types/traffic'
@@ -38,6 +41,12 @@ export interface TrafficAnalysisContextValue {
   simulationHistory: SimulationHistoryEntry[]
   addSimulationEntry: (entry: SimulationHistoryEntry) => void
   clearSimulationHistory: () => void
+  driftReport: DriftAnalyzeResponse | null
+  setDriftReport: (report: DriftAnalyzeResponse | null) => void
+  patternReport: PatternCorrelateResponse | null
+  setPatternReport: (report: PatternCorrelateResponse | null) => void
+  riskReport: RiskScoreResponse | null
+  setRiskReport: (report: RiskScoreResponse | null) => void
 }
 
 export const TrafficAnalysisContext = createContext<

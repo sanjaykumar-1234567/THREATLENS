@@ -29,3 +29,6 @@ dataset/*.csv
 
 # Large generated training artifact
 backend/processed/X_train.npy
+
+# Generated test dataset artifact
+backend/processed/X_test.npy

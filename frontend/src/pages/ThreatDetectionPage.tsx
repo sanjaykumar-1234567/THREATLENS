@@ -4,10 +4,13 @@ import {
   Clock,
   Eraser,
   FileText,
+  Loader2,
   Play,
+  Sparkles,
 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { ThreatAssessmentPanel } from '../components/detection/ThreatAssessmentPanel'
+import { LocalExplanationPanel } from '../components/explain/LocalExplanationPanel'
 import {
   createEmptyFormState,
   FEATURE_SECTIONS,
@@ -15,8 +18,9 @@ import {
   validateJsonPayload,
 } from '../config/threatDetectionSchema'
 import { useBackend } from '../context/useBackend'
-import { predictSingle } from '../services/api'
+import { explainPrediction, predictSingle } from '../services/api'
 import type {
+  LocalExplainResponse,
   PredictResponse,
   RiskLevel,
   TrafficFeatureRecord,
@@ -59,6 +63,10 @@ export function ThreatDetectionPage() {
   const [activeTimestamp, setActiveTimestamp] = useState<string | undefined>(
     undefined,
   )
+  const [localExplanation, setLocalExplanation] =
+    useState<LocalExplainResponse | null>(null)
+  const [isExplaining, setIsExplaining] = useState<boolean>(false)
+  const [explainError, setExplainError] = useState<string | null>(null)
 
   // Session-only history (never persisted or fabricated)
   const [history, setHistory] = useState<DetectionHistoryEntry[]>([])
@@ -77,6 +85,8 @@ export function ThreatDetectionPage() {
       setActiveResult(response)
       setActiveRecord(record)
       setActiveTimestamp(now)
+      setLocalExplanation(null)
+      setExplainError(null)
 
       const entry: DetectionHistoryEntry = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -389,6 +399,47 @@ export function ThreatDetectionPage() {
             error={apiError}
             timestamp={activeTimestamp}
           />
+
+          {activeResult && activeRecord && (
+            <div className="space-y-3">
+              <button
+                type="button"
+                disabled={isExplaining || connectionStatus !== 'connected'}
+                onClick={async () => {
+                  setIsExplaining(true)
+                  setExplainError(null)
+                  try {
+                    const res = await explainPrediction(activeRecord, 10)
+                    setLocalExplanation(res)
+                  } catch (err) {
+                    setExplainError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Failed to explain prediction.',
+                    )
+                  } finally {
+                    setIsExplaining(false)
+                  }
+                }}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-4 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-45"
+              >
+                {isExplaining ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                {isExplaining
+                  ? 'Computing Native XGBoost Contributions...'
+                  : 'Explain This Prediction'}
+              </button>
+              {explainError && (
+                <p className="text-xs text-rose-300">{explainError}</p>
+              )}
+              {localExplanation && (
+                <LocalExplanationPanel explanation={localExplanation} />
+              )}
+            </div>
+          )}
 
           <section className="neon-panel rounded-2xl p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">

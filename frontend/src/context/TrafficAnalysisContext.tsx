@@ -1,6 +1,12 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { predictBatch } from '../services/api'
-import type { AnomalyRecordResult, RiskLevel } from '../types/api'
+import type {
+  AnomalyRecordResult,
+  DriftAnalyzeResponse,
+  PatternCorrelateResponse,
+  RiskLevel,
+  RiskScoreResponse,
+} from '../types/api'
 import type { BatchAnalysisSummary, ParsedTrafficRow } from '../types/traffic'
 import { parseTrafficCsv } from '../utils/csvTraffic'
 import {
@@ -35,6 +41,12 @@ export function TrafficAnalysisProvider({
   const [simulationHistory, setSimulationHistory] = useState<
     SimulationHistoryEntry[]
   >([])
+  const [driftReport, setDriftReport] = useState<DriftAnalyzeResponse | null>(
+    null,
+  )
+  const [patternReport, setPatternReport] =
+    useState<PatternCorrelateResponse | null>(null)
+  const [riskReport, setRiskReport] = useState<RiskScoreResponse | null>(null)
 
   const uploadCsvFile = useCallback(async (file: File): Promise<boolean> => {
     setParseError(null)
@@ -56,6 +68,9 @@ export function TrafficAnalysisProvider({
       setSummary(null)
       setProgress({ done: 0, total: 0 })
       setAnomalyResultsByRow({})
+      setDriftReport(null)
+      setPatternReport(null)
+      setRiskReport(null)
       return true
     } catch (err) {
       setParseError(
@@ -139,6 +154,9 @@ export function TrafficAnalysisProvider({
     setSummary(null)
     setProgress({ done: 0, total: 0 })
     setAnomalyResultsByRow({})
+    setDriftReport(null)
+    setPatternReport(null)
+    setRiskReport(null)
   }, [])
 
   const setAnomalyScanResults = useCallback(
@@ -177,6 +195,12 @@ export function TrafficAnalysisProvider({
         simulationHistory,
         addSimulationEntry,
         clearSimulationHistory,
+        driftReport,
+        setDriftReport,
+        patternReport,
+        setPatternReport,
+        riskReport,
+        setRiskReport,
       }}
     >
       {children}
